@@ -216,6 +216,7 @@ def check_csv(
     n_rows_with_blank = sum(
         1 for r in records if r["decision_a"] is None or r["decision_b"] is None
     )
+    kappa_rows = n_rows - n_rows_with_blank
     blank_share = n_blank_cells / total_cells
 
     label_counter: Counter[str] = Counter()
@@ -287,6 +288,7 @@ def check_csv(
             round(float(para_ci["ci_upper"]), 4),
         ],
         "cohens_kappa": kappa,
+        "kappa_rows": kappa_rows,
         "blank_cells": n_blank_cells,
         "total_cells": total_cells,
         "blank_share": round(blank_share, 4),
@@ -315,6 +317,26 @@ def format_report(result: dict) -> str:
         lines.append(
             f"Rewording delta (ΔJSS): {d:+.4f} (95% CI [{lo:+.4f}, {hi:+.4f}])"
         )
+        if d < 0:
+            delta_plain = (
+                f"Agreement was {abs(d) * 100:.1f} points lower when the prompt "
+                "was reworded than when it was simply asked again."
+            )
+        elif d > 0:
+            delta_plain = (
+                f"Agreement was {abs(d) * 100:.1f} points higher when the prompt "
+                "was reworded than when it was simply asked again."
+            )
+        else:
+            delta_plain = (
+                "Agreement was the same when the prompt was reworded as when it "
+                "was simply asked again."
+            )
+        if lo <= 0 <= hi:
+            delta_plain += (
+                " Since the 95% CI includes 0, this difference could be due to chance."
+            )
+        lines.append(f"  {delta_plain}")
         if repeats["partial_repeats"]:
             lines.append(
                 f"  Repeats supplied for {repeats['n_repeat_items']}/{result['n_items']} "
@@ -336,10 +358,12 @@ def format_report(result: dict) -> str:
     w = result["wording_agreement"]
     w_lo, w_hi = result["wording_agreement_ci"]
     kappa = result["cohens_kappa"]
+    kappa_rows = result["kappa_rows"]
+    row_word = "row" if result["n_rows"] == 1 else "rows"
     kappa_txt = f"{kappa:.4f}" if kappa is not None else "n/a"
     lines.append(
         f"Wording agreement (JSS): {w:.1%} ({w:.4f}, 95% CI [{w_lo:.4f}, {w_hi:.4f}])  |  "
-        f"Cohen's kappa: {kappa_txt}"
+        f"Cohen's kappa: {kappa_txt} ({kappa_rows}/{result['n_rows']} non-blank {row_word})"
     )
     if repeats is not None:
         r = repeats["repeat_agreement"]

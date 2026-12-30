@@ -18,6 +18,7 @@ def test_hand_worked_example_matches_exact_numbers():
     assert result["small_sample_warning"] is True
     assert result["wording_agreement"] == pytest.approx(0.6)
     assert result["cohens_kappa"] == pytest.approx(round(14 / 41, 4))
+    assert result["kappa_rows"] == 9
     assert result["blank_cells"] == 1
     assert result["total_cells"] == 20
     assert result["blank_share"] == pytest.approx(0.05)
@@ -55,10 +56,12 @@ def test_cli_report_leads_with_delta_and_reports_partial_repeats(capsys, tmp_pat
     assert rc == 0
 
     stdout = capsys.readouterr().out
-    first_line = stdout.splitlines()[0]
-    assert first_line.startswith("Rewording delta (ΔJSS): -0.1875")
+    lines = stdout.splitlines()
+    assert lines[0].startswith("Rewording delta (ΔJSS): -0.1875")
+    assert "Agreement was 18.8 points lower when the prompt was reworded than when it was simply asked again." in lines[1]
+    assert "could be due to chance" in lines[1]
     assert "8/10 items" in stdout
-    assert "Cohen's kappa: 0.3415" in stdout
+    assert "Cohen's kappa: 0.3415 (9/10 non-blank rows)" in stdout
     assert "fewer than 30 items" in stdout
     assert "Blank answers: 1/20 (5.0%)" in stdout
     assert "steady judge is not always a correct one" in stdout
@@ -66,6 +69,7 @@ def test_cli_report_leads_with_delta_and_reports_partial_repeats(capsys, tmp_pat
 
     saved = json.loads(out_json.read_text(encoding="utf-8"))
     assert saved["wording_agreement"] == pytest.approx(0.6)
+    assert saved["kappa_rows"] == 9
     assert saved["repeats"]["delta_jss"] == pytest.approx(-0.1875)
 
 
@@ -84,7 +88,7 @@ def test_without_repeats_and_thirty_items_suppresses_small_sample_warning(capsys
     assert "cannot separate rewording sensitivity from ordinary randomness" in stdout
     assert "fewer than 30 items" not in stdout
     assert "Wording agreement (JSS): 100.0%" in stdout
-    assert "Cohen's kappa: 1.0000" in stdout
+    assert "Cohen's kappa: 1.0000 (30/30 non-blank rows)" in stdout
     assert "Changed verdicts: none." in stdout
 
 
@@ -217,3 +221,55 @@ def test_rejects_bad_csv_and_cli_inputs(tmp_path):
         cmj.main([str(valid), "--pass-line", "nan"])
     with pytest.raises(SystemExit, match="different file"):
         cmj.main([str(valid), "--json", str(valid)])
+
+
+def test_plain_english_delta_and_ci_chance_note(tmp_path):
+    csv_path = tmp_path / "base.csv"
+    csv_path.write_text(
+        "item_id,decision_a,decision_b,decision_a_repeat,decision_b_repeat\n"
+        "i1,pass,pass,pass,pass\n"
+        "i2,fail,fail,fail,fail\n",
+        encoding="utf-8",
+    )
+    base = cmj.check_csv(csv_path, n_bootstrap=50)
+
+    # Zero delta with CI including 0
+    zero_report = cmj.format_report(base)
+    assert (
+        "Agreement was the same when the prompt was reworded as when it was simply asked again."
+        in zero_report
+    )
+    assert "could be due to chance" in zero_report
+
+    # Positive delta with CI strictly above 0 (no chance caveat)
+    pos = dict(base, repeats={**base["repeats"], "delta_jss": 0.25, "delta_ci": [0.1, 0.4]})
+    pos_report = cmj.format_report(pos)
+    assert (
+        "Agreement was 25.0 points higher when the prompt was reworded than when it was simply asked again."
+        in pos_report
+    )
+    assert "could be due to chance" not in pos_report
+
+    # Negative delta with CI strictly below 0 (no chance caveat)
+    neg = dict(base, repeats={**base["repeats"], "delta_jss": -0.3, "delta_ci": [-0.5, -0.1]})
+    neg_report = cmj.format_report(neg)
+    assert (
+        "Agreement was 30.0 points lower when the prompt was reworded than when it was simply asked again."
+        in neg_report
+    )
+    assert "could be due to chance" not in neg_report
+
+
+def test_all_blank_rows_reports_zero_kappa_rows(tmp_path):
+    csv_path = tmp_path / "all_blank.csv"
+    csv_path.write_text(
+        "item_id,decision_a,decision_b\n"
+        "i1,pass,\n"
+        "i2,,fail\n",
+        encoding="utf-8",
+    )
+    result = cmj.check_csv(csv_path, n_bootstrap=50)
+    assert result["cohens_kappa"] is None
+    assert result["kappa_rows"] == 0
+    report = cmj.format_report(result)
+    assert "Cohen's kappa: n/a (0/2 non-blank rows)" in report
