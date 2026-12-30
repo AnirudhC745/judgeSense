@@ -154,6 +154,18 @@ python scripts/regenerate_results.py
 The full pipeline, from building the dataset to scoring, is under
 [Running an evaluation](#running-an-evaluation).
 
+## Check your own judge prompt
+
+Have your own items and judge answers in a CSV (`item_id`, `decision_a`, `decision_b`, plus optional `decision_a_repeat`, `decision_b_repeat`)? Check how sensitive your prompt is to rewording without calling any API:
+
+```bash
+python scripts/check_my_judge.py examples/check_my_judge_sample.csv
+# For numeric scores, also count flips across a pass threshold (scores on the line pass):
+python scripts/check_my_judge.py scores.csv --pass-line 7 --json report.json
+```
+
+See [examples/README.md](examples/README.md) for the hand-worked numbers behind `examples/check_my_judge_sample.csv`. When you include repeat columns (`decision_a_repeat`, `decision_b_repeat`), run them with the **same model version and settings** as the first answers so the repeat baseline measures genuine decoding randomness rather than configuration drift.
+
 ## Dataset
 
 - **HuggingFace**: [Rohithreddybc/judgesense-benchmark](https://huggingface.co/datasets/Rohithreddybc/judgesense-benchmark) (v2.1)
